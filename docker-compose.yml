@@ -4,7 +4,7 @@ services:
   web:
     build: .
     ports:
-      - "8000:8000"
+      - "58000:58000"
     environment:
       - SERVICE_TYPE=web
       - DJANGO_SETTINGS_MODULE=taskmanager.settings

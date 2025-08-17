@@ -32,7 +32,7 @@ FROM base as app
 RUN which poetry && poetry config virtualenvs.create false && poetry install --no-interaction --no-ansi --no-root
 
 # 暴露端口
-EXPOSE 8000
+EXPOSE 58000
 
 # 设置启动命令（使用环境变量来决定启动Django还是Celery）
 CMD if [ "$SERVICE_TYPE" = "celery" ]; then \
@@ -40,5 +40,5 @@ CMD if [ "$SERVICE_TYPE" = "celery" ]; then \
     elif [ "$SERVICE_TYPE" = "celery-beat" ]; then \
         cd /app/taskmanager && python -m celery -A taskmanager.celery beat -l INFO; \
     else \
-        cd /app/taskmanager && python manage.py runserver 0.0.0.0:8000; \
+        cd /app/taskmanager && python manage.py runserver 0.0.0.0:58000; \
     fi 
