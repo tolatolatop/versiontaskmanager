@@ -104,6 +104,28 @@
         ]
       }
     },
+    "http://localhost:58000/api/workflow/metaforms/by-name-version/": {
+      "get": {
+        "operationId": "byNameVersionMetaForm",
+        "description": "通过Name和Version获取MetaForm详情",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreateMetaForm"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "tags": [
+          "api"
+        ]
+      }
+    },
     "http://localhost:58000/api/workflow/metaforms/{id}/": {
       "get": {
         "operationId": "retrieveMetaForm",
@@ -576,17 +598,17 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/CreateInstance"
+                "$ref": "#/components/schemas/DetailInstance"
               }
             },
             "application/x-www-form-urlencoded": {
               "schema": {
-                "$ref": "#/components/schemas/CreateInstance"
+                "$ref": "#/components/schemas/DetailInstance"
               }
             },
             "multipart/form-data": {
               "schema": {
-                "$ref": "#/components/schemas/CreateInstance"
+                "$ref": "#/components/schemas/DetailInstance"
               }
             }
           }
@@ -596,7 +618,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/CreateInstance"
+                  "$ref": "#/components/schemas/DetailInstance"
                 }
               }
             },
@@ -761,6 +783,88 @@
         ]
       }
     },
+    "http://localhost:58000/api/workflow/instances/{id}/form/{form_name}/input/": {
+      "get": {
+        "operationId": "getFormInputInstance",
+        "description": "获取表单的解析后input值：\n- 优先从Context中获取form_name.input.field_name\n- 如果没有，则使用InputBindings进行模板解析\n- 返回解析后的完整input数据",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "A unique integer value identifying this 工作流实例.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "form_name",
+            "in": "path",
+            "required": true,
+            "description": "",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FormInputResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "tags": [
+          "api"
+        ]
+      }
+    },
+    "http://localhost:58000/api/workflow/instances/{id}/form/{form_name}/output/": {
+      "get": {
+        "operationId": "getFormOutputInstance",
+        "description": "获取表单的解析后output值：\n- 从Context中获取form_name.output.field_name\n- 如果没有，则从Executions中获取Output\n- 返回解析后的完整output数据",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "A unique integer value identifying this 工作流实例.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "form_name",
+            "in": "path",
+            "required": true,
+            "description": "",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FormOutputResponse"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "tags": [
+          "api"
+        ]
+      }
+    },
     "http://localhost:58000/api/workflow/instances/{id}/evaluate/": {
       "post": {
         "operationId": "evaluateInstance",
@@ -812,10 +916,70 @@
         ]
       }
     },
+    "http://localhost:58000/api/workflow/instances/{id}/submit-form-data/{form_name}/": {
+      "post": {
+        "operationId": "submitFormDataInstance",
+        "description": "提交表单数据但不触发执行：\n- 校验表单数据格式\n- 将数据写入Context（使用FormName.input.field_name作为key）\n- 重新评估实例状态\n- 不执行表单逻辑，仅更新数据",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "A unique integer value identifying this 工作流实例.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "form_name",
+            "in": "path",
+            "required": true,
+            "description": "",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DetailInstance"
+              }
+            },
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/DetailInstance"
+              }
+            },
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/DetailInstance"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailInstance"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "tags": [
+          "api"
+        ]
+      }
+    },
     "http://localhost:58000/api/workflow/instances/{id}/trigger/{form_name}/": {
       "post": {
         "operationId": "triggerInstance",
-        "description": "手动触发指定表单：\n- 仅允许 Status=READY 且 Trigger=manual 的项\n- 示例中“立刻完成执行”，并把 Output 写入 Context\n- 生产中请改为分发到异步执行器",
+        "description": "手动触发指定表单：\n- 仅允许 Status=READY 且 Trigger=manual 的项\n- 执行表单逻辑，把 Output 写入 Context\n- 生产中请改为分发到异步执行器",
         "parameters": [
           {
             "name": "id",
@@ -977,6 +1141,60 @@
         "required": [
           "Name",
           "Version",
+          "HandlerRef"
+        ]
+      },
+      "CreateMetaForm": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "readOnly": true
+          },
+          "Name": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "Version": {
+            "type": "integer",
+            "maximum": 9223372036854775807,
+            "minimum": -9223372036854775808,
+            "format": "int64"
+          },
+          "Description": {
+            "type": "string"
+          },
+          "MetaSchemas": {
+            "type": "object"
+          },
+          "HandlerRef": {
+            "type": "object"
+          },
+          "Trigger": {
+            "enum": [
+              "auto",
+              "manual"
+            ],
+            "type": "string"
+          },
+          "InputBindings": {
+            "type": "object"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "readOnly": true
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "readOnly": true
+          }
+        },
+        "required": [
+          "Name",
+          "Version",
+          "MetaSchemas",
           "HandlerRef"
         ]
       },
@@ -1216,58 +1434,59 @@
           "WorkflowVersion"
         ]
       },
-      "CreateMetaForm": {
+      "FormInputResponse": {
         "type": "object",
         "properties": {
-          "id": {
-            "type": "integer",
-            "readOnly": true
-          },
-          "Name": {
+          "form_name": {
             "type": "string",
-            "maxLength": 128
+            "description": "表单名称"
           },
-          "Version": {
-            "type": "integer",
-            "maximum": 9223372036854775807,
-            "minimum": -9223372036854775808,
-            "format": "int64"
+          "resolved_input": {
+            "type": "object",
+            "description": "解析后的输入数据"
           },
-          "Description": {
-            "type": "string"
+          "input_schema": {
+            "type": "object",
+            "description": "输入数据的JSON Schema定义"
           },
-          "MetaSchemas": {
-            "type": "object"
-          },
-          "HandlerRef": {
-            "type": "object"
-          },
-          "Trigger": {
-            "enum": [
-              "auto",
-              "manual"
-            ],
-            "type": "string"
-          },
-          "InputBindings": {
-            "type": "object"
-          },
-          "created_at": {
-            "type": "string",
-            "format": "date-time",
-            "readOnly": true
-          },
-          "updated_at": {
-            "type": "string",
-            "format": "date-time",
-            "readOnly": true
+          "input_bindings": {
+            "type": "object",
+            "description": "输入字段绑定配置"
           }
         },
         "required": [
-          "Name",
-          "Version",
-          "MetaSchemas",
-          "HandlerRef"
+          "form_name",
+          "resolved_input",
+          "input_schema",
+          "input_bindings"
+        ]
+      },
+      "FormOutputResponse": {
+        "type": "object",
+        "properties": {
+          "form_name": {
+            "type": "string",
+            "description": "表单名称"
+          },
+          "resolved_output": {
+            "type": "object",
+            "description": "解析后的输出数据"
+          },
+          "output_schema": {
+            "type": "object",
+            "description": "输出数据的JSON Schema定义"
+          },
+          "execution_status": {
+            "type": "string",
+            "nullable": true,
+            "description": "表单执行状态"
+          }
+        },
+        "required": [
+          "form_name",
+          "resolved_output",
+          "output_schema",
+          "execution_status"
         ]
       },
       "CreateWorkflow": {
@@ -1304,62 +1523,6 @@
         "required": [
           "Name",
           "Version"
-        ]
-      },
-      "CreateInstance": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "integer",
-            "readOnly": true
-          },
-          "WorkflowName": {
-            "type": "string",
-            "maxLength": 128
-          },
-          "WorkflowVersion": {
-            "type": "integer",
-            "maximum": 9223372036854775807,
-            "minimum": -9223372036854775808,
-            "format": "int64"
-          },
-          "Status": {
-            "enum": [
-              "PENDING",
-              "RUNNING",
-              "WAITING",
-              "COMPLETED",
-              "FAILED",
-              "CANCELED"
-            ],
-            "type": "string",
-            "readOnly": true
-          },
-          "Context": {
-            "type": "object"
-          },
-          "Executions": {
-            "type": "object",
-            "readOnly": true
-          },
-          "TriggerHistory": {
-            "type": "object",
-            "readOnly": true
-          },
-          "created_at": {
-            "type": "string",
-            "format": "date-time",
-            "readOnly": true
-          },
-          "updated_at": {
-            "type": "string",
-            "format": "date-time",
-            "readOnly": true
-          }
-        },
-        "required": [
-          "WorkflowName",
-          "WorkflowVersion"
         ]
       }
     }

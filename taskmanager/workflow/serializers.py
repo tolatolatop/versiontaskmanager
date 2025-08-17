@@ -299,6 +299,44 @@ class DetailInstanceSerializer(serializers.ModelSerializer):
 
 
 # =========================================================
+# Form Input/Output 序列化器
+# =========================================================
+
+class FormInputResponseSerializer(serializers.Serializer):
+    """表单Input接口返回的序列化器"""
+    form_name = serializers.CharField(help_text="表单名称")
+    resolved_input = serializers.DictField(
+        child=serializers.JSONField(allow_null=True),
+        help_text="解析后的输入数据"
+    )
+    input_schema = serializers.DictField(
+        child=serializers.JSONField(),
+        help_text="输入数据的JSON Schema定义"
+    )
+    input_bindings = serializers.DictField(
+        child=serializers.JSONField(),
+        help_text="输入字段绑定配置"
+    )
+
+
+class FormOutputResponseSerializer(serializers.Serializer):
+    """表单Output接口返回的序列化器"""
+    form_name = serializers.CharField(help_text="表单名称")
+    resolved_output = serializers.DictField(
+        child=serializers.JSONField(allow_null=True),
+        help_text="解析后的输出数据"
+    )
+    output_schema = serializers.DictField(
+        child=serializers.JSONField(),
+        help_text="输出数据的JSON Schema定义"
+    )
+    execution_status = serializers.CharField(
+        allow_null=True,
+        help_text="表单执行状态"
+    )
+
+
+# =========================================================
 # 额外：用于 PATCH Context 的精简序列化器（可选）
 # =========================================================
 

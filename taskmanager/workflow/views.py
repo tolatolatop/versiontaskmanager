@@ -21,6 +21,8 @@ from .serializers import (
     ListInstanceSerializer,
     DetailInstanceSerializer,
     PatchInstanceContextSerializer,
+    FormInputResponseSerializer,
+    FormOutputResponseSerializer,
 )
 
 # =========================================================
@@ -292,10 +294,12 @@ class InstanceViewSet(viewsets.ModelViewSet):
     def get_serializer_class(self):
         if self.action == "list":
             return ListInstanceSerializer
-        if self.action == "retrieve":
+        if self.action in ("retrieve", "create"):
             return DetailInstanceSerializer
-        if self.action in ("create",):
-            return CreateInstanceSerializer
+        if self.action == "get_form_input":
+            return FormInputResponseSerializer
+        if self.action == "get_form_output":
+            return FormOutputResponseSerializer
         # 默认用详情序列化
         return DetailInstanceSerializer
 
@@ -390,7 +394,7 @@ class InstanceViewSet(viewsets.ModelViewSet):
         return Response(DetailInstanceSerializer(instance).data, status=status.HTTP_200_OK)
 
     # GET /instances/{id}/form/{form_name}/input
-    @action(detail=True, methods=["get"], url_path=r"form/(?P<form_name>[^/]+)/input")
+    @action(detail=True, methods=["get"], url_path=r"form/(?P<form_name>[^/]+)/input", name="get_form_input")
     def get_form_input(self, request, pk=None, form_name: str = ""):
         """
         获取表单的解析后input值：
@@ -457,15 +461,20 @@ class InstanceViewSet(viewsets.ModelViewSet):
                         else:
                             resolved_input[field_name] = None
 
-        return Response({
+        # 使用序列化器验证和序列化返回数据
+        response_data = {
             "form_name": form_name,
             "resolved_input": resolved_input,
             "input_schema": metaform.MetaSchemas.get("input", {}),
             "input_bindings": bindings
-        })
+        }
+
+        serializer = FormInputResponseSerializer(data=response_data)
+        serializer.is_valid(raise_exception=True)
+        return Response(serializer.data)
 
     # GET /instances/{id}/form/{form_name}/output
-    @action(detail=True, methods=["get"], url_path=r"form/(?P<form_name>[^/]+)/output")
+    @action(detail=True, methods=["get"], url_path=r"form/(?P<form_name>[^/]+)/output", name="get_form_output")
     def get_form_output(self, request, pk=None, form_name: str = ""):
         """
         获取表单的解析后output值：
@@ -528,12 +537,17 @@ class InstanceViewSet(viewsets.ModelViewSet):
         else:
             ex = executions.get(form_name, {})
 
-        return Response({
+        # 使用序列化器验证和序列化返回数据
+        response_data = {
             "form_name": form_name,
             "resolved_output": resolved_output,
             "output_schema": output_schema,
             "execution_status": ex.get("Status") if ex else None
-        })
+        }
+
+        serializer = FormOutputResponseSerializer(data=response_data)
+        serializer.is_valid(raise_exception=True)
+        return Response(serializer.data)
 
     # POST /instances/{id}/trigger/{form_name}
     @action(detail=True, methods=["post"], url_path=r"trigger/(?P<form_name>[^/]+)")
