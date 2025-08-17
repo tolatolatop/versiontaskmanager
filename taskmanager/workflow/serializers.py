@@ -66,7 +66,7 @@ class ListMetaFormSerializer(serializers.ModelSerializer):
     class Meta:
         model = MetaForm
         fields = [
-            "Name", "Version", "Trigger", "HandlerRef",
+            "id", "Name", "Version", "Trigger", "HandlerRef",
             "InputBindings", "Description", "MetaSchemasSummary",
             "created_at", "updated_at",
         ]
@@ -88,7 +88,7 @@ class DetailMetaFormSerializer(serializers.ModelSerializer):
     class Meta:
         model = MetaForm
         fields = [
-            "Name", "Version", "Trigger", "HandlerRef",
+            "id", "Name", "Version", "Trigger", "HandlerRef",
             "MetaSchemas", "InputBindings", "Description",
             "created_at", "updated_at",
         ]
@@ -139,7 +139,7 @@ class ListWorkflowSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Workflow
-        fields = ["Name", "Version", "MetaFormsCount",
+        fields = ["id", "Name", "Version", "MetaFormsCount",
                   "created_at", "updated_at"]
         read_only_fields = ["created_at", "updated_at"]
 
@@ -158,7 +158,7 @@ class DetailWorkflowSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Workflow
-        fields = ["Name", "Version", "MetaForms",
+        fields = ["id", "Name", "Version", "MetaForms",
                   "ResolvedMetaForms", "created_at", "updated_at"]
         read_only_fields = ["created_at", "updated_at"]
 

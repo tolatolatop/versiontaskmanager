@@ -290,3 +290,55 @@ class PurchaseFlowTestCase(TestCase):
         assert "Context" not in item, item
         # ListInstanceSerializer 未返回 Executions
         assert "Executions" not in item, item
+
+        # 检查所有列表项都包含id字段
+        for item in data:
+            assert "id" in item, f"列表项缺少id字段: {item}"
+            assert item["id"] is not None, f"列表项id为空: {item}"
+
+        # 检查其他必要字段
+        for item in data:
+            assert "WorkflowName" in item, f"列表项缺少WorkflowName字段: {item}"
+            assert "WorkflowVersion" in item, f"列表项缺少WorkflowVersion字段: {item}"
+            assert "Status" in item, f"列表项缺少Status字段: {item}"
+            assert "created_at" in item, f"列表项缺少created_at字段: {item}"
+            assert "updated_at" in item, f"列表项缺少updated_at字段: {item}"
+
+    def test_all_list_endpoints_return_id_fields(self):
+        """检查所有列表接口都返回包含id字段的数据"""
+
+        # 测试 MetaForms 列表接口
+        r = self.client.get(f"{API_PREFIX}/metaforms/")
+        assert r.status_code == status.HTTP_200_OK, r.data
+        data = r.data['results']
+        for item in data:
+            assert "id" in item, f"MetaForm列表项缺少id字段: {item}"
+            assert item["id"] is not None, f"MetaForm列表项id为空: {item}"
+            # 检查其他必要字段
+            assert "Name" in item, f"MetaForm列表项缺少Name字段: {item}"
+            assert "Version" in item, f"MetaForm列表项缺少Version字段: {item}"
+            assert "Trigger" in item, f"MetaForm列表项缺少Trigger字段: {item}"
+
+        # 测试 Workflows 列表接口
+        r = self.client.get(f"{API_PREFIX}/workflows/")
+        assert r.status_code == status.HTTP_200_OK, r.data
+        data = r.data['results']
+        for item in data:
+            assert "id" in item, f"Workflow列表项缺少id字段: {item}"
+            assert item["id"] is not None, f"Workflow列表项id为空: {item}"
+            # 检查其他必要字段
+            assert "Name" in item, f"Workflow列表项缺少Name字段: {item}"
+            assert "Version" in item, f"Workflow列表项缺少Version字段: {item}"
+            assert "MetaFormsCount" in item, f"Workflow列表项缺少MetaFormsCount字段: {item}"
+
+        # 测试 Instances 列表接口
+        r = self.client.get(f"{API_PREFIX}/instances/")
+        assert r.status_code == status.HTTP_200_OK, r.data
+        data = r.data['results']
+        for item in data:
+            assert "id" in item, f"Instance列表项缺少id字段: {item}"
+            assert item["id"] is not None, f"Instance列表项id为空: {item}"
+            # 检查其他必要字段
+            assert "WorkflowName" in item, f"Instance列表项缺少WorkflowName字段: {item}"
+            assert "WorkflowVersion" in item, f"Instance列表项缺少WorkflowVersion字段: {item}"
+            assert "Status" in item, f"Instance列表项缺少Status字段: {item}"
