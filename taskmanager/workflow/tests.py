@@ -342,3 +342,67 @@ class PurchaseFlowTestCase(TestCase):
             assert "WorkflowName" in item, f"Instance列表项缺少WorkflowName字段: {item}"
             assert "WorkflowVersion" in item, f"Instance列表项缺少WorkflowVersion字段: {item}"
             assert "Status" in item, f"Instance列表项缺少Status字段: {item}"
+
+    def test_get_metaform_by_name_version(self):
+        """测试通过Name和Version获取MetaForm详情的接口"""
+
+        # 测试成功获取存在的MetaForm
+        r = self.client.get(
+            f"{API_PREFIX}/metaforms/by-name-version/?name=ApplyForm&version=1")
+        assert r.status_code == status.HTTP_200_OK, r.data
+
+        # 验证返回的数据结构
+        data = r.data
+        assert data["Name"] == "ApplyForm", f"返回的Name不正确: {data}"
+        assert data["Version"] == 1, f"返回的Version不正确: {data}"
+        assert "MetaSchemas" in data, f"返回数据缺少MetaSchemas字段: {data}"
+        assert "HandlerRef" in data, f"返回数据缺少HandlerRef字段: {data}"
+        assert "Trigger" in data, f"返回数据缺少Trigger字段: {data}"
+        assert "InputBindings" in data, f"返回数据缺少InputBindings字段: {data}"
+        assert "Description" in data, f"返回数据缺少Description字段: {data}"
+        assert "created_at" in data, f"返回数据缺少created_at字段: {data}"
+        assert "updated_at" in data, f"返回数据缺少updated_at字段: {data}"
+
+        # 测试获取另一个存在的MetaForm
+        r = self.client.get(
+            f"{API_PREFIX}/metaforms/by-name-version/?name=ManagerApprove&version=1")
+        assert r.status_code == status.HTTP_200_OK, r.data
+        assert r.data["Name"] == "ManagerApprove", f"返回的Name不正确: {r.data}"
+        assert r.data["Version"] == 1, f"返回的Version不正确: {r.data}"
+
+        # 测试获取自动触发的MetaForm
+        r = self.client.get(
+            f"{API_PREFIX}/metaforms/by-name-version/?name=NotifyResult&version=1")
+        assert r.status_code == status.HTTP_200_OK, r.data
+        assert r.data["Name"] == "NotifyResult", f"返回的Name不正确: {r.data}"
+        assert r.data["Trigger"] == "auto", f"返回的Trigger不正确: {r.data}"
+
+        # 测试缺少name参数
+        r = self.client.get(
+            f"{API_PREFIX}/metaforms/by-name-version/?version=1")
+        assert r.status_code == status.HTTP_400_BAD_REQUEST, r.data
+        assert "name" in r.data["detail"], f"错误信息应该提到name参数: {r.data}"
+
+        # 测试缺少version参数
+        r = self.client.get(
+            f"{API_PREFIX}/metaforms/by-name-version/?name=ApplyForm")
+        assert r.status_code == status.HTTP_400_BAD_REQUEST, r.data
+        assert "version" in r.data["detail"], f"错误信息应该提到version参数: {r.data}"
+
+        # 测试version参数不是有效整数
+        r = self.client.get(
+            f"{API_PREFIX}/metaforms/by-name-version/?name=ApplyForm&version=abc")
+        assert r.status_code == status.HTTP_400_BAD_REQUEST, r.data
+        assert "version" in r.data["detail"], f"错误信息应该提到version参数: {r.data}"
+
+        # 测试获取不存在的MetaForm
+        r = self.client.get(
+            f"{API_PREFIX}/metaforms/by-name-version/?name=NotExist&version=999")
+        assert r.status_code == status.HTTP_404_NOT_FOUND, r.data
+        assert "未找到" in r.data["detail"], f"错误信息应该提到未找到: {r.data}"
+
+        # 测试获取不存在的版本
+        r = self.client.get(
+            f"{API_PREFIX}/metaforms/by-name-version/?name=ApplyForm&version=999")
+        assert r.status_code == status.HTTP_404_NOT_FOUND, r.data
+        assert "未找到" in r.data["detail"], f"错误信息应该提到未找到: {r.data}"

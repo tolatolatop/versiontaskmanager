@@ -197,6 +197,37 @@ class MetaFormViewSet(viewsets.ModelViewSet):
         # create/update/partial_update
         return CreateMetaFormSerializer
 
+    # GET /metaforms/by-name-version/?name=ApplyForm&version=1
+    @action(detail=False, methods=["get"], url_path="by-name-version")
+    def by_name_version(self, request):
+        """通过Name和Version获取MetaForm详情"""
+        name = request.query_params.get("name")
+        version = request.query_params.get("version")
+
+        if not name or not version:
+            return Response(
+                {"detail": "必须提供name和version查询参数"},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        try:
+            version_int = int(version)
+        except ValueError:
+            return Response(
+                {"detail": "version必须是有效的整数"},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        try:
+            metaform = MetaForm.objects.get(Name=name, Version=version_int)
+            serializer = DetailMetaFormSerializer(metaform)
+            return Response(serializer.data)
+        except MetaForm.DoesNotExist:
+            return Response(
+                {"detail": f"未找到Name={name}, Version={version}的MetaForm"},
+                status=status.HTTP_404_NOT_FOUND
+            )
+
 
 # =========================================================
 # Workflow
