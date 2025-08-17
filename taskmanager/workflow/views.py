@@ -7,6 +7,7 @@ from django.utils import timezone
 from rest_framework import viewsets, status
 from rest_framework.decorators import action
 from rest_framework.response import Response
+from jsonschema import validate, ValidationError
 
 from .models import MetaForm, Workflow, Instance
 from .serializers import (
@@ -290,16 +291,82 @@ class InstanceViewSet(viewsets.ModelViewSet):
         evaluate_instance(instance)
         return Response(DetailInstanceSerializer(instance).data, status=status.HTTP_200_OK)
 
+    # POST /instances/{id}/submit-form-data/{form_name}
+    @action(detail=True, methods=["post"], url_path=r"submit-form-data/(?P<form_name>[^/]+)")
+    def submit_form_data(self, request, pk=None, form_name: str = ""):
+        """
+        提交表单数据但不触发执行：
+        - 校验表单数据格式
+        - 将数据写入Context（使用FormName.input.field_name作为key）
+        - 重新评估实例状态
+        - 不执行表单逻辑，仅更新数据
+        """
+        instance = self.get_object()
+
+        # 获取表单定义
+        try:
+            workflow = instance.get_workflow()
+            metaform = None
+            for mf_ref in workflow.MetaForms or []:
+                if mf_ref.get("Name") == form_name:
+                    metaform = MetaForm.objects.get(
+                        Name=mf_ref["Name"],
+                        Version=mf_ref["Version"]
+                    )
+                    break
+
+            if not metaform:
+                return Response(
+                    {"detail": f"未找到表单定义: {form_name}"},
+                    status=status.HTTP_404_NOT_FOUND
+                )
+        except Exception as e:
+            return Response(
+                {"detail": f"获取表单定义失败: {str(e)}"},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+
+        # 校验传入的表单数据
+        form_data = request.data.get("form_data", {})
+        if form_data:
+            input_schema = metaform.MetaSchemas.get("input", {})
+            if input_schema:
+                try:
+                    validate(instance=form_data, schema=input_schema)
+                except ValidationError as e:
+                    return Response(
+                        {"detail": f"表单数据校验失败: {str(e)}"},
+                        status=status.HTTP_400_BAD_REQUEST
+                    )
+
+        # 将表单数据写入Context，使用FormName.input.field_name作为key
+        ctx = dict(instance.Context or {})
+        if form_data:
+            for field_name, field_value in form_data.items():
+                ctx_key = f"{form_name}.input.{field_name}"
+                ctx[ctx_key] = field_value
+            instance.Context = ctx
+            instance.save(update_fields=["Context", "updated_at"])
+
+        # 重新评估实例状态（因为Context已更新）
+        evaluate_instance(instance)
+        instance.refresh_from_db()
+
+        # 返回更新后的实例状态
+        return Response(DetailInstanceSerializer(instance).data, status=status.HTTP_200_OK)
+
     # POST /instances/{id}/trigger/{form_name}
     @action(detail=True, methods=["post"], url_path=r"trigger/(?P<form_name>[^/]+)")
     def trigger(self, request, pk=None, form_name: str = ""):
         """
         手动触发指定表单：
         - 仅允许 Status=READY 且 Trigger=manual 的项
-        - 示例中“立刻完成执行”，并把 Output 写入 Context
+        - 执行表单逻辑，把 Output 写入 Context
         - 生产中请改为分发到异步执行器
         """
         instance = self.get_object()
+
+        # 检查是否可以触发
         executions = dict(instance.Executions or {})
         ex = executions.get(form_name) or {}
         if ex.get("Status") != "READY" or ex.get("Trigger") != "manual":
@@ -319,7 +386,7 @@ class InstanceViewSet(viewsets.ModelViewSet):
         ex["Status"] = "DONE"
         executions[form_name] = ex
 
-        # 提升到 Context
+        # 更新Context
         ctx = dict(instance.Context or {})
         if isinstance(output, dict):
             ctx.update(output)
