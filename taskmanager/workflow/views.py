@@ -220,6 +220,9 @@ class WorkflowViewSet(viewsets.ModelViewSet):
 class InstanceViewSet(viewsets.ModelViewSet):
     queryset = Instance.objects.all().order_by("-updated_at", "-id")
 
+    def get_object(self) -> Instance:
+        return super().get_object()
+
     def get_serializer_class(self):
         if self.action == "list":
             return ListInstanceSerializer
@@ -235,6 +238,8 @@ class InstanceViewSet(viewsets.ModelViewSet):
         instance = serializer.save()
         # 创建后立即做一次自动评估（便于首个 READY/auto 任务就绪）
         evaluate_instance(instance)
+        # 使用CreateInstanceSerializer创建，但返回DetailInstanceSerializer的结果
+        return Response(DetailInstanceSerializer(instance).data, status=status.HTTP_201_CREATED)
 
     # PATCH /instances/{id}/context/patch
     @action(detail=True, methods=["patch"], url_path="context/patch")

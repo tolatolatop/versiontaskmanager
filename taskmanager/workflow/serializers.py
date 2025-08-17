@@ -196,8 +196,7 @@ class CreateInstanceSerializer(serializers.ModelSerializer):
     """
     class Meta:
         model = Instance
-        fields = ["WorkflowName", "WorkflowVersion", "Context", "Status", "Executions", "TriggerHistory",
-                  "created_at", "updated_at"]
+        fields = "__all__"
         read_only_fields = ["Status", "Executions",
                             "TriggerHistory", "created_at", "updated_at"]
 
