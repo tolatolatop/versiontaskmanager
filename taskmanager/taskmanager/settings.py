@@ -161,7 +161,7 @@ CELERY_TIMEZONE = TIME_ZONE
 CELERY_BEAT_SCHEDULE = {
     # 示例定时任务
     'debug-task-every-30-seconds': {
-        'task': 'taskmanager.celery.debug_task',
+        'task': 'remote_tasks.tasks.no_finishd_task_monitor',
         'schedule': 30.0,
     },
 }
