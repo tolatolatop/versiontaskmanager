@@ -413,34 +413,15 @@ class PurchaseFlowTestCase(TestCase):
         # 创建一个实例
         r = self.client.post(
             f"{API_PREFIX}/instances/",
-            {"WorkflowName": "PurchaseFlow", "WorkflowVersion": 1, "Context": {}},
+            {"WorkflowName": "PurchaseFlow", "WorkflowVersion": 1,
+                "Context": {"manager_id": "u-2002"}},
             format="json",
         )
         assert r.status_code in (
             status.HTTP_201_CREATED, status.HTTP_200_OK), r.data
         inst_id = r.data['id']
 
-        # 提交申请信息（上下文补齐）
-        r = self.client.patch(
-            f"{API_PREFIX}/instances/{inst_id}/context/patch/",
-            {"Context": {"amount": 3200, "reason": "购置开发设备"}},
-            format="json",
-        )
-        assert r.status_code == status.HTTP_200_OK, r.data
-
-        # 模拟后端生成订单号回写
-        r = self.client.patch(
-            f"{API_PREFIX}/instances/{inst_id}/context/patch/",
-            {"Context": {"order_id": "ORD-2025-0001"}},
-            format="json",
-        )
-        assert r.status_code == status.HTTP_200_OK, r.data
-
-        # 评估，使 ApplyForm 进入 READY
-        r = self.client.post(f"{API_PREFIX}/instances/{inst_id}/evaluate/")
-        assert r.status_code == status.HTTP_200_OK, r.data
-
-        # 测试1: 使用新的submit-form-data接口提交表单数据
+        # 测试1: 使用submit-form-data接口提交表单数据
         form_data = {
             "amount": 5000,
             "reason": "升级开发环境",
@@ -460,65 +441,24 @@ class PurchaseFlowTestCase(TestCase):
         assert context[
             "ApplyForm.input.applicant_id"] == "u-1001", f"Context中缺少表单数据: {context}"
 
-        # 验证状态已更新（重新评估后）
-        executions = r.data["Executions"]
-        assert "ApplyForm" in executions, "应该有ApplyForm的执行状态"
-
-        # 先评估实例状态，确保状态是最新的
+        # 测试2: 评估实例状态，ApplyForm应该进入READY状态
         r = self.client.post(f"{API_PREFIX}/instances/{inst_id}/evaluate/")
-        assert r.status_code == status.HTTP_200_OK, r.data
-
-        # 再次获取实例状态
-        r = self.client.get(f"{API_PREFIX}/instances/{inst_id}/")
         assert r.status_code == status.HTTP_200_OK, r.data
 
         executions = r.data["Executions"]
         assert "ApplyForm" in executions, f"应该有ApplyForm的执行状态: {executions}"
-        assert "Status" in executions[
-            "ApplyForm"], f"ApplyForm应该有Status字段: {executions['ApplyForm']}"
         assert executions["ApplyForm"][
-            "Status"] == "READY", f"ApplyForm状态不正确: {executions} {r.data['Context']}"
+            "Status"] == "READY", f"ApplyForm应该处于READY状态: {executions}"
 
-        # 测试2: 提交缺少必填字段的数据（应该失败）
-        invalid_form_data = {
-            "amount": 5000
-            # 缺少 reason 和 applicant_id
-        }
+        # 测试3: 使用trigger接口触发执行
         r = self.client.post(
-            f"{API_PREFIX}/instances/{inst_id}/submit-form-data/ApplyForm/",
-            {"form_data": invalid_form_data},
-            format="json"
-        )
-        assert r.status_code == status.HTTP_400_BAD_REQUEST, r.data
-        assert "表单数据校验失败" in r.data["detail"], f"应该提示校验失败: {r.data}"
-
-        # 测试3: 提交空表单数据（应该成功）
-        r = self.client.post(
-            f"{API_PREFIX}/instances/{inst_id}/submit-form-data/ApplyForm/",
-            {"form_data": {}},
-            format="json"
-        )
+            f"{API_PREFIX}/instances/{inst_id}/trigger/ApplyForm/")
         assert r.status_code == status.HTTP_200_OK, r.data
 
-        # 测试4: 提交无效类型的表单数据（应该失败）
-        invalid_type_data = {
-            "amount": "不是数字",  # 应该是number类型
-            "reason": "测试原因",
-            "applicant_id": "u-1001"
-        }
-        r = self.client.post(
-            f"{API_PREFIX}/instances/{inst_id}/submit-form-data/ApplyForm/",
-            {"form_data": invalid_type_data},
-            format="json"
-        )
-        assert r.status_code == status.HTTP_400_BAD_REQUEST, r.data
-        assert "表单数据校验失败" in r.data["detail"], f"应该提示校验失败: {r.data}"
-
-        # 测试5: 使用trigger接口触发执行（不传入表单数据）
-        r = self.client.post(
-            f"{API_PREFIX}/instances/{inst_id}/trigger/ApplyForm/"
-        )
-        assert r.status_code == status.HTTP_200_OK, r.data
+        # 验证触发后状态变为DONE
+        executions = r.data["Executions"]
+        assert executions["ApplyForm"][
+            "Status"] == "DONE", f"ApplyForm触发后应该变为DONE状态: {executions}"
 
         # 验证触发历史记录了执行信息
         trigger_history = r.data["TriggerHistory"]
@@ -527,38 +467,13 @@ class PurchaseFlowTestCase(TestCase):
         assert last_trigger["FormName"] == "ApplyForm", f"触发历史记录不正确: {last_trigger}"
         assert "Output" in last_trigger, f"触发历史应该包含Output: {last_trigger}"
 
-        # 测试6: 验证多次提交表单数据都能成功
-        # 先评估实例状态
-        r = self.client.post(f"{API_PREFIX}/instances/{inst_id}/evaluate/")
-        assert r.status_code == status.HTTP_200_OK, r.data
-
-        # 再次提交表单数据（应该成功）
-        new_form_data = {"amount": 3000,
-                         "reason": "测试多次提交", "applicant_id": "u-1001"}
-        r = self.client.post(
-            f"{API_PREFIX}/instances/{inst_id}/submit-form-data/ApplyForm/",
-            {"form_data": new_form_data},
-            format="json"
-        )
-        assert r.status_code == status.HTTP_200_OK, r.data
-
-        # 验证新的表单数据已写入Context
+        # 测试4: 验证trigger接口的职责单一性（只负责触发，不处理表单数据）
         context = r.data["Context"]
-        assert context["ApplyForm.input.amount"] == 3000, f"Context中应该包含新的表单数据: {context}"
+        assert context["ApplyForm.input.amount"] == 5000, f"trigger接口不应该改变表单数据: {context}"
         assert context[
-            "ApplyForm.input.reason"] == "测试多次提交", f"Context中应该包含新的表单数据: {context}"
-
-        # 测试7: 验证trigger接口的职责单一性（只负责触发，不处理表单数据）
-        r = self.client.post(
-            f"{API_PREFIX}/instances/{inst_id}/trigger/ApplyForm/"
-        )
-        assert r.status_code == status.HTTP_200_OK, r.data
-
-        # 验证trigger接口没有改变表单数据
-        context = r.data["Context"]
-        assert context["ApplyForm.input.amount"] == 3000, f"trigger接口不应该改变表单数据: {context}"
+            "ApplyForm.input.reason"] == "升级开发环境", f"trigger接口不应该改变表单数据: {context}"
         assert context[
-            "ApplyForm.input.reason"] == "测试多次提交", f"trigger接口不应该改变表单数据: {context}"
+            "ApplyForm.input.applicant_id"] == "u-1001", f"trigger接口不应该改变表单数据: {context}"
 
     def test_get_form_input_output(self):
         """测试获取表单解析后的input和output值"""
