@@ -161,8 +161,8 @@ class PurchaseFlowTestCase(TestCase):
             },
             format="json",
         )
-        self.assertIn(
-            r.status_code, (status.HTTP_201_CREATED, status.HTTP_200_OK))
+        assert r.status_code in (
+            status.HTTP_201_CREATED, status.HTTP_200_OK), r.data
         assert 'id' in r.data, r.data
         inst_id = r.data['id']
         assert inst_id is not None, r.data
@@ -204,7 +204,7 @@ class PurchaseFlowTestCase(TestCase):
         # --- 7) 触发 ManagerApprove（手动） ---
         r = self.client.post(
             f"{API_PREFIX}/instances/{inst_id}/trigger/ManagerApprove/")
-        self.assertEqual(r.status_code, status.HTTP_200_OK)
+        assert r.status_code == status.HTTP_200_OK, r.data
 
         # 写入审批结果 approved=true
         r = self.client.patch(
@@ -212,14 +212,14 @@ class PurchaseFlowTestCase(TestCase):
             {"Context": {"approved": True}},
             format="json",
         )
-        self.assertEqual(r.status_code, status.HTTP_200_OK)
+        assert r.status_code == status.HTTP_200_OK, r.data
 
         # --- 8) 再评估：自动通知应 DONE；实例可能 COMPLETED ---
         r = self.client.post(f"{API_PREFIX}/instances/{inst_id}/evaluate/")
-        self.assertEqual(r.status_code, status.HTTP_200_OK)
+        assert r.status_code == status.HTTP_200_OK, r.data
         execs = r.data["Executions"]
-        self.assertEqual(execs["NotifyResult"]["Status"], "DONE")
-        self.assertIn(r.data["Status"], ("RUNNING", "COMPLETED"))
+        assert execs["NotifyResult"]["Status"] == "DONE", execs
+        assert r.data["Status"] in ("RUNNING", "COMPLETED"), r.data
 
         # 触发历史应记录到 2-3 条（ApplyForm、ManagerApprove、NotifyResult）
         assert len(r.data.get("TriggerHistory", [])) >= 1, r.data
@@ -233,7 +233,7 @@ class PurchaseFlowTestCase(TestCase):
             MetaSchemas={}, HandlerRef={"type": "PY_FUNC", "value": "x"},
             Trigger="manual", InputBindings={}
         )
-        self.assertIsNotNone(mf.pk)
+        assert mf.pk is not None
         # 再创建同名同版本应失败（通过 API 验证）
         r = self.client.post(
             f"{API_PREFIX}/metaforms/",
@@ -244,7 +244,7 @@ class PurchaseFlowTestCase(TestCase):
             },
             format="json",
         )
-        self.assertEqual(r.status_code, status.HTTP_400_BAD_REQUEST)
+        assert r.status_code == status.HTTP_400_BAD_REQUEST, r.data
 
         # Workflow unique & MetaForms 结构校验
         r = self.client.post(
@@ -253,13 +253,13 @@ class PurchaseFlowTestCase(TestCase):
                 "MetaForms": [{"Name": "ApplyForm", "Version": 1}]},
             format="json",
         )
-        self.assertEqual(r.status_code, status.HTTP_201_CREATED)
+        assert r.status_code == status.HTTP_201_CREATED, r.data
         r = self.client.post(
             f"{API_PREFIX}/workflows/",
             {"Name": "WF-UNIQ", "Version": 1, "MetaForms": []},
             format="json",
         )
-        self.assertEqual(r.status_code, status.HTTP_400_BAD_REQUEST)
+        assert r.status_code == status.HTTP_400_BAD_REQUEST, r.data
 
         # Instance 创建时校验工作流存在性
         r = self.client.post(
@@ -267,7 +267,7 @@ class PurchaseFlowTestCase(TestCase):
             {"WorkflowName": "NOT-EXIST", "WorkflowVersion": 99, "Context": {}},
             format="json",
         )
-        self.assertEqual(r.status_code, status.HTTP_400_BAD_REQUEST)
+        assert r.status_code == status.HTTP_400_BAD_REQUEST, r.data
 
     def test_list_endpoints_are_lightweight(self):
         """列表接口应轻量：不返回巨型 Context/Executions"""
@@ -277,16 +277,16 @@ class PurchaseFlowTestCase(TestCase):
             {"WorkflowName": "PurchaseFlow", "WorkflowVersion": 1, "Context": {}},
             format="json",
         )
-        self.assertIn(
-            r.status_code, (status.HTTP_201_CREATED, status.HTTP_200_OK))
+        assert r.status_code in (
+            status.HTTP_201_CREATED, status.HTTP_200_OK), r.data
 
         # 列表
         r = self.client.get(f"{API_PREFIX}/instances/")
-        self.assertEqual(r.status_code, status.HTTP_200_OK)
+        assert r.status_code == status.HTTP_200_OK, r.data
         data = r.data['results']
         item = data[0]
-        self.assertIn("Status", item)
+        assert "Status" in item, item
         # ListInstanceSerializer 未返回 Context
-        self.assertNotIn("Context", item)
+        assert "Context" not in item, item
         # ListInstanceSerializer 未返回 Executions
-        self.assertNotIn("Executions", item)
+        assert "Executions" not in item, item
