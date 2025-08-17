@@ -464,6 +464,21 @@ class PurchaseFlowTestCase(TestCase):
         executions = r.data["Executions"]
         assert "ApplyForm" in executions, "应该有ApplyForm的执行状态"
 
+        # 先评估实例状态，确保状态是最新的
+        r = self.client.post(f"{API_PREFIX}/instances/{inst_id}/evaluate/")
+        assert r.status_code == status.HTTP_200_OK, r.data
+
+        # 再次获取实例状态
+        r = self.client.get(f"{API_PREFIX}/instances/{inst_id}/")
+        assert r.status_code == status.HTTP_200_OK, r.data
+
+        executions = r.data["Executions"]
+        assert "ApplyForm" in executions, f"应该有ApplyForm的执行状态: {executions}"
+        assert "Status" in executions[
+            "ApplyForm"], f"ApplyForm应该有Status字段: {executions['ApplyForm']}"
+        assert executions["ApplyForm"][
+            "Status"] == "READY", f"ApplyForm状态不正确: {executions} {r.data['Context']}"
+
         # 测试2: 提交缺少必填字段的数据（应该失败）
         invalid_form_data = {
             "amount": 5000

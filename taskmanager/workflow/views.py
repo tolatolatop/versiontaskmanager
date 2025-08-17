@@ -121,17 +121,26 @@ def evaluate_instance(instance: Instance) -> Instance:
         resolved_input: Dict[str, Any] = {}
         bindings: Dict[str, Any] = mf.InputBindings or {}
         bindings_ok = True
-        try:
-            for field, tmpl in bindings.items():
-                resolved_input[field] = render_template_string(tmpl, ctx)
-        except KeyError:
-            bindings_ok = False
 
-        # 若绑定未能解析完全，看看是否本身就是“无需绑定的纯手填场景”
+        # 优先级解析：form.input.field > {{Context.xxx}} > 未就绪
+        for field, tmpl in bindings.items():
+            # 第一优先级：检查是否有用户输入的表单数据
+            form_input_key = f"{name}.input.{field}"
+            if form_input_key in ctx:
+                resolved_input[field] = ctx[form_input_key]
+                continue
+
+            # 第二优先级：模板解析 {{Context.xxx}}
+            try:
+                resolved_input[field] = render_template_string(tmpl, ctx)
+            except KeyError:
+                # 模板解析失败，标记为未就绪
+                bindings_ok = False
+                break
+
+        # 若绑定未能解析完全，看看是否本身就是"无需绑定的纯手填场景"
         # 允许 InputBindings 为空；此时若 schema.required 为空，也可进入 READY（manual）或 RUNNING（auto）
         input_schema = (mf.MetaSchemas or {}).get("input") or {}
-        if bindings_ok and not isinstance(resolved_input, dict):
-            bindings_ok = False
 
         # required 校验（最小校验）
         if bindings_ok and _required_ok(input_schema, resolved_input):
@@ -141,7 +150,7 @@ def evaluate_instance(instance: Instance) -> Instance:
             ex["Trigger"] = mf.Trigger
 
             if mf.Trigger == "auto":
-                # 示例：直接“假执行”写回 Output 并 DONE（生产中应改为异步分发）
+                # 示例：直接"假执行"写回 Output 并 DONE（生产中应改为异步分发）
                 ex["Status"] = "RUNNING"
                 executions[name] = ex
                 # 假执行输出：把输入复制到输出；可替换为真实 Handler 执行
@@ -167,9 +176,12 @@ def evaluate_instance(instance: Instance) -> Instance:
                 ex["Status"] = "READY"
                 executions[name] = ex
         else:
-            # 未就绪：如果之前是 READY（但依赖反而不满足），可回退为“未就绪”
-            # 为避免闪烁，这里选择“不覆盖”；你可按需回退。
-            executions.setdefault(name, ex or {})
+            # 未就绪：如果之前是 READY（但依赖反而不满足），可回退为"未就绪"
+            # 为避免闪烁，这里选择"不覆盖"；你可按需回退。
+            ex = executions.get(name, {})
+            ex["Status"] = "PENDING"  # 明确设置状态为PENDING
+            ex["Trigger"] = mf.Trigger  # 设置触发方式
+            executions[name] = ex
 
     instance.Executions = executions
     instance.Context = ctx
