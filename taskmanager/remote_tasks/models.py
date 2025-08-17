@@ -27,6 +27,12 @@ class TaskInstance(models.Model):
         ("COMPLETED", "Completed"),
         ("FAILED", "Failed"),
     ]
+
+    PENDING = "PENDING"
+    RUNNING = "RUNNING"
+    COMPLETED = "COMPLETED"
+    FAILED = "FAILED"
+
     task_config = models.ForeignKey(
         TaskConfig, on_delete=models.CASCADE, verbose_name="任务配置"
     )
