@@ -41,6 +41,7 @@ INSTALLED_APPS = [
     'corsheaders',
     'background_task',
     'workflow',
+    'remote_tasks',
 ]
 
 MIDDLEWARE = [
