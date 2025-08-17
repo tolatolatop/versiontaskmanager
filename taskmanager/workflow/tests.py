@@ -559,3 +559,157 @@ class PurchaseFlowTestCase(TestCase):
         assert context["ApplyForm.input.amount"] == 3000, f"trigger接口不应该改变表单数据: {context}"
         assert context[
             "ApplyForm.input.reason"] == "测试多次提交", f"trigger接口不应该改变表单数据: {context}"
+
+    def test_get_form_input_output(self):
+        """测试获取表单解析后的input和output值"""
+
+        # 创建一个实例
+        r = self.client.post(
+            f"{API_PREFIX}/instances/",
+            {"WorkflowName": "PurchaseFlow", "WorkflowVersion": 1,
+                "Context": {"manager_id": "u-2002"}},
+            format="json",
+        )
+        assert r.status_code in (
+            status.HTTP_201_CREATED, status.HTTP_200_OK), r.data
+        inst_id = r.data['id']
+
+        # 提交申请信息（上下文补齐）
+        r = self.client.patch(
+            f"{API_PREFIX}/instances/{inst_id}/context/patch/",
+            {"Context": {"amount": 3200, "reason": "购置开发设备"}},
+            format="json",
+        )
+        assert r.status_code == status.HTTP_200_OK, r.data
+
+        # 模拟后端生成订单号回写
+        r = self.client.patch(
+            f"{API_PREFIX}/instances/{inst_id}/context/patch/",
+            {"Context": {"order_id": "ORD-2025-0001"}},
+            format="json",
+        )
+        assert r.status_code == status.HTTP_200_OK, r.data
+
+        # 先使用submit-form-data接口为ApplyForm输入值
+        form_data = {
+            "amount": 3200,
+            "reason": "购置开发设备",
+            "applicant_id": "u-1001"
+        }
+        r = self.client.post(
+            f"{API_PREFIX}/instances/{inst_id}/submit-form-data/ApplyForm/",
+            {"form_data": form_data},
+            format="json"
+        )
+        assert r.status_code == status.HTTP_200_OK, r.data
+
+        # 测试1: 获取ApplyForm的input值（应该包含用户输入的数据）
+        r = self.client.get(
+            f"{API_PREFIX}/instances/{inst_id}/form/ApplyForm/input/")
+        assert r.status_code == status.HTTP_200_OK, r.data
+
+        data = r.data
+        assert data["form_name"] == "ApplyForm", f"返回的表单名称不正确: {data}"
+        assert "resolved_input" in data, f"应该包含resolved_input字段: {data}"
+        assert "input_schema" in data, f"应该包含input_schema字段: {data}"
+        assert "input_bindings" in data, f"应该包含input_bindings字段: {data}"
+
+        # 验证用户输入的数据
+        resolved_input = data["resolved_input"]
+        assert resolved_input["amount"] == 3200, f"amount字段解析不正确: {resolved_input}"
+        assert resolved_input["reason"] == "购置开发设备", f"reason字段解析不正确: {resolved_input}"
+        assert resolved_input[
+            "applicant_id"] == "u-1001", f"applicant_id字段解析不正确: {resolved_input}"
+
+        # 测试2: 获取ManagerApprove的input值（应该包含模板解析的数据）
+        r = self.client.get(
+            f"{API_PREFIX}/instances/{inst_id}/form/ManagerApprove/input/")
+        assert r.status_code == status.HTTP_200_OK, r.data
+
+        data = r.data
+        resolved_input = data["resolved_input"]
+        assert resolved_input[
+            "order_id"] == "ORD-2025-0001", f"order_id字段解析不正确: {resolved_input}"
+        assert resolved_input[
+            "apply_amount"] == '3200', f"apply_amount字段解析不正确: {resolved_input}"
+        assert resolved_input[
+            "manager_id"] == "u-2002", f"manager_id字段解析不正确: {resolved_input}"
+
+        # 测试3: 更新表单数据后，获取input值应该包含新的用户输入
+        updated_form_data = {
+            "amount": 5000,
+            "reason": "升级开发环境",
+            "applicant_id": "u-1001"
+        }
+        r = self.client.post(
+            f"{API_PREFIX}/instances/{inst_id}/submit-form-data/ApplyForm/",
+            {"form_data": updated_form_data},
+            format="json"
+        )
+        assert r.status_code == status.HTTP_200_OK, r.data
+
+        # 再次获取ApplyForm的input值，应该包含更新后的用户输入数据
+        r = self.client.get(
+            f"{API_PREFIX}/instances/{inst_id}/form/ApplyForm/input/")
+        assert r.status_code == status.HTTP_200_OK, r.data
+
+        resolved_input = r.data["resolved_input"]
+        assert resolved_input["amount"] == 5000, f"更新后的amount应该正确: {resolved_input}"
+        assert resolved_input["reason"] == "升级开发环境", f"更新后的reason应该正确: {resolved_input}"
+        assert resolved_input[
+            "applicant_id"] == "u-1001", f"更新后的applicant_id应该正确: {resolved_input}"
+
+        # 测试4: 获取不存在的表单（应该失败）
+        r = self.client.get(
+            f"{API_PREFIX}/instances/{inst_id}/form/NotExistForm/input/")
+        assert r.status_code == status.HTTP_404_NOT_FOUND, r.data
+
+        # 测试5: 触发ApplyForm执行后，获取output值
+        # 先评估实例状态，确保ApplyForm进入READY状态
+        r = self.client.post(f"{API_PREFIX}/instances/{inst_id}/evaluate/")
+        assert r.status_code == status.HTTP_200_OK, r.data
+
+        # 验证ApplyForm状态
+        executions = r.data["Executions"]
+        assert "ApplyForm" in executions, f"应该有ApplyForm的执行状态: {executions}"
+        assert executions["ApplyForm"][
+            "Status"] == "READY", f"ApplyForm应该处于READY状态: {executions}"
+
+        # 现在触发ApplyForm
+        r = self.client.post(
+            f"{API_PREFIX}/instances/{inst_id}/trigger/ApplyForm/")
+        assert r.status_code == status.HTTP_200_OK, r.data
+
+        # 假设后台更新order_id到context中
+        r = self.client.patch(
+            f"{API_PREFIX}/instances/{inst_id}/context/patch/",
+            {"Context": {"ApplyForm.output.order_id": "ORD-2025-0002"}},
+            format="json",
+        )
+        assert r.status_code == status.HTTP_200_OK, r.data
+
+        # 获取ApplyForm的output值
+        r = self.client.get(
+            f"{API_PREFIX}/instances/{inst_id}/form/ApplyForm/output/")
+        assert r.status_code == status.HTTP_200_OK, r.data
+
+        data = r.data
+        assert data["form_name"] == "ApplyForm", f"返回的表单名称不正确: {data}"
+        assert "resolved_output" in data, f"应该包含resolved_output字段: {data}"
+        assert "output_schema" in data, f"应该包含output_schema字段: {data}"
+        assert "execution_status" in data, f"应该包含execution_status字段: {data}"
+
+        # 验证output数据
+        resolved_output = data["resolved_output"]
+        assert data["execution_status"] == "DONE", f"执行状态应该是DONE: {data}"
+
+        # 测试6: 获取未执行表单的output值（应该为空）
+        r = self.client.get(
+            f"{API_PREFIX}/instances/{inst_id}/form/ManagerApprove/output/")
+        assert r.status_code == status.HTTP_200_OK, r.data
+
+        data = r.data
+        resolved_output = data["resolved_output"]
+        # ManagerApprove还没有执行，output应该为空或None
+        assert not resolved_output or all(
+            v is None for v in resolved_output.values()), f"未执行表单的output应该为空: {resolved_output}"

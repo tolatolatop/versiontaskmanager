@@ -142,6 +142,28 @@ def evaluate_instance(instance: Instance) -> Instance:
         # 允许 InputBindings 为空；此时若 schema.required 为空，也可进入 READY（manual）或 RUNNING（auto）
         input_schema = (mf.MetaSchemas or {}).get("input") or {}
 
+        # 特殊处理：如果InputBindings为空，检查用户是否通过submit-form-data提供了required字段
+        if not bindings and input_schema:
+            required_fields = input_schema.get("required", [])
+            if required_fields:
+                # 检查用户是否提供了所有required字段
+                for field in required_fields:
+                    form_input_key = f"{name}.input.{field}"
+                    if form_input_key in ctx:
+                        resolved_input[field] = ctx[form_input_key]
+                    else:
+                        # 缺少required字段，标记为未就绪
+                        bindings_ok = False
+                        break
+                # 如果所有required字段都有，标记为就绪
+                if bindings_ok:
+                    ex = executions.get(name, {})
+                    ex["ResolvedInput"] = resolved_input
+                    ex["Trigger"] = mf.Trigger
+                    ex["Status"] = "READY"
+                    executions[name] = ex
+                    continue
+
         # required 校验（最小校验）
         if bindings_ok and _required_ok(input_schema, resolved_input):
             # 满足执行条件
@@ -366,6 +388,152 @@ class InstanceViewSet(viewsets.ModelViewSet):
 
         # 返回更新后的实例状态
         return Response(DetailInstanceSerializer(instance).data, status=status.HTTP_200_OK)
+
+    # GET /instances/{id}/form/{form_name}/input
+    @action(detail=True, methods=["get"], url_path=r"form/(?P<form_name>[^/]+)/input")
+    def get_form_input(self, request, pk=None, form_name: str = ""):
+        """
+        获取表单的解析后input值：
+        - 优先从Context中获取form_name.input.field_name
+        - 如果没有，则使用InputBindings进行模板解析
+        - 返回解析后的完整input数据
+        """
+        instance = self.get_object()
+
+        try:
+            workflow = instance.get_workflow()
+            metaform = None
+            for mf_ref in workflow.MetaForms or []:
+                if mf_ref.get("Name") == form_name:
+                    metaform = MetaForm.objects.get(
+                        Name=mf_ref["Name"],
+                        Version=mf_ref["Version"]
+                    )
+                    break
+
+            if not metaform:
+                return Response(
+                    {"detail": f"未找到表单定义: {form_name}"},
+                    status=status.HTTP_404_NOT_FOUND
+                )
+        except Exception as e:
+            return Response(
+                {"detail": f"获取表单定义失败: {str(e)}"},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+
+        # 解析input数据
+        resolved_input = {}
+        bindings = metaform.InputBindings or {}
+        ctx = dict(instance.Context or {})
+
+        # 优先级：form_name.input.field_name > InputBindings模板解析
+        for field, tmpl in bindings.items():
+            # 第一优先级：检查是否有用户输入的表单数据
+            form_input_key = f"{form_name}.input.{field}"
+            if form_input_key in ctx:
+                resolved_input[field] = ctx[form_input_key]
+            else:
+                # 第二优先级：模板解析
+                try:
+                    resolved_input[field] = render_template_string(tmpl, ctx)
+                except KeyError:
+                    # 模板解析失败，字段值为None
+                    resolved_input[field] = None
+
+        # 如果没有InputBindings，检查用户是否通过submit-form-data提供了数据
+        if not bindings:
+            input_schema = metaform.MetaSchemas.get("input", {})
+            if input_schema:
+                properties = input_schema.get("properties", {})
+                for field_name in properties.keys():
+                    form_input_key = f"{form_name}.input.{field_name}"
+                    if form_input_key in ctx:
+                        resolved_input[field_name] = ctx[form_input_key]
+                    else:
+                        # 如果没有用户输入，尝试从Context顶层获取（向后兼容）
+                        if field_name in ctx:
+                            resolved_input[field_name] = ctx[field_name]
+                        else:
+                            resolved_input[field_name] = None
+
+        return Response({
+            "form_name": form_name,
+            "resolved_input": resolved_input,
+            "input_schema": metaform.MetaSchemas.get("input", {}),
+            "input_bindings": bindings
+        })
+
+    # GET /instances/{id}/form/{form_name}/output
+    @action(detail=True, methods=["get"], url_path=r"form/(?P<form_name>[^/]+)/output")
+    def get_form_output(self, request, pk=None, form_name: str = ""):
+        """
+        获取表单的解析后output值：
+        - 从Context中获取form_name.output.field_name
+        - 如果没有，则从Executions中获取Output
+        - 返回解析后的完整output数据
+        """
+        instance = self.get_object()
+
+        try:
+            workflow = instance.get_workflow()
+            metaform = None
+            for mf_ref in workflow.MetaForms or []:
+                if mf_ref.get("Name") == form_name:
+                    metaform = MetaForm.objects.get(
+                        Name=mf_ref["Name"],
+                        Version=mf_ref["Version"]
+                    )
+                    break
+
+            if not metaform:
+                return Response(
+                    {"detail": f"未找到表单定义: {form_name}"},
+                    status=status.HTTP_404_NOT_FOUND
+                )
+        except Exception as e:
+            return Response(
+                {"detail": f"获取表单定义失败: {str(e)}"},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+
+        # 解析output数据
+        resolved_output = {}
+        ctx = dict(instance.Context or {})
+        executions = dict(instance.Executions or {})
+
+        # 优先级：form_name.output.field_name > Executions.Output > 模板解析
+        output_schema = metaform.MetaSchemas.get("output", {})
+        if output_schema:
+            properties = output_schema.get("properties", {})
+            for field_name in properties.keys():
+                # 第一优先级：检查Context中是否有form_name.output.field_name
+                form_output_key = f"{form_name}.output.{field_name}"
+                if form_output_key in ctx:
+                    resolved_output[field_name] = ctx[form_output_key]
+                else:
+                    # 第二优先级：从Executions中获取Output
+                    ex = executions.get(form_name, {})
+                    if ex.get("Output") and isinstance(ex["Output"], dict):
+                        resolved_output[field_name] = ex["Output"].get(
+                            field_name)
+                    else:
+                        resolved_output[field_name] = None
+
+        # 如果没有output schema，尝试从Executions中获取完整的Output
+        if not resolved_output:
+            ex = executions.get(form_name, {})
+            if ex.get("Output"):
+                resolved_output = ex["Output"]
+        else:
+            ex = executions.get(form_name, {})
+
+        return Response({
+            "form_name": form_name,
+            "resolved_output": resolved_output,
+            "output_schema": output_schema,
+            "execution_status": ex.get("Status") if ex else None
+        })
 
     # POST /instances/{id}/trigger/{form_name}
     @action(detail=True, methods=["post"], url_path=r"trigger/(?P<form_name>[^/]+)")
